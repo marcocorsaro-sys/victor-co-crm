@@ -49,7 +49,7 @@ const STATUSES = [
   { id: 'non_interessante', label: 'Non interessante' },
 ]
 
-const AREAS = ['Oleggio', 'Novara - San Martino', 'Novara - San Paolo']
+const AREAS = ['Oleggio', 'Galliate', 'Romentino', 'Novara - San Martino', 'Novara - San Paolo']
 const PORTAL_LABEL: Record<string, string> = { immobiliare: 'Immobiliare.it', idealista: 'Idealista', casa: 'Casa.it', subito: 'Subito' }
 
 function daysSince(d: string | null): number | null {

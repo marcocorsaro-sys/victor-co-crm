@@ -12,6 +12,8 @@ for r in rows:
     k = (r['portal'], r['portal_id'])
     if k in seen: continue
     seen.add(k)
+    for f in ('price','old_price','surface','rooms','bathrooms'):
+        if isinstance(r.get(f), float): r[f] = int(round(r[f]))
     by[r['portal']].append({k2: r.get(k2) for k2 in ['portal_id','url','title','price','old_price','ptype','rooms','surface','bathrooms','floor','zone','address','lat','lon','agency','is_private','thumb','description','tags','portal_date','ref','energy','condition'] if r.get(k2) not in (None, '', [])})
 for p, items in by.items():
     js = json.dumps(items, ensure_ascii=False, separators=(',', ':'))
