@@ -27,6 +27,7 @@ export default function CloseModal({ open, onClose, onConfirm, operation, agentP
   const [collectionDateSeller, setCollectionDateSeller] = useState('')
   const [collectionDateBuyer, setCollectionDateBuyer] = useState('')
   const [errors, setErrors] = useState<Record<string, string>>({})
+  const [outcome, setOutcome] = useState<'proposta_accettata' | 'incassato'>('proposta_accettata')
 
   useEffect(() => {
     if (operation) {
@@ -44,6 +45,7 @@ export default function CloseModal({ open, onClose, onConfirm, operation, agentP
       setCommissionCollectedBuyer('')
       setCollectionDateSeller('')
       setCollectionDateBuyer('')
+      setOutcome('proposta_accettata')
     }
     setErrors({})
   }, [operation, open])
@@ -88,7 +90,7 @@ export default function CloseModal({ open, onClose, onConfirm, operation, agentP
     const ccBuyer = commissionCollectedBuyer ? parseEurInput(commissionCollectedBuyer) : null
 
     onConfirm({
-      status: 'incassato',
+      status: outcome,
       sale_date: saleDate,
       final_value: fv,
       comm_pct_seller: cs,
@@ -114,7 +116,7 @@ export default function CloseModal({ open, onClose, onConfirm, operation, agentP
   return (
     <div className="modal-overlay" onClick={onClose}>
       <div className="modal" onClick={e => e.stopPropagation()} style={{ maxHeight: '90vh', overflowY: 'auto' }}>
-        <div className="modal-title">Chiudi Operazione</div>
+        <div className="modal-title">Proposta accettata / Chiusura</div>
         <p style={{ color: 'var(--gl)', fontSize: 13, marginBottom: 16 }}>
           {operation.property_name}
           {operation.address && ` — ${operation.address}`}
@@ -268,9 +270,37 @@ export default function CloseModal({ open, onClose, onConfirm, operation, agentP
             </div>
           </div>
 
+          {(() => {
+            const collected = (parseEurInput(commissionCollectedSeller) || 0) + (parseEurInput(commissionCollectedBuyer) || 0)
+            const residuo = Math.max((result.grossCommission || 0) - collected, 0)
+            return (
+              <div style={{ fontFamily: "'Montserrat', sans-serif", fontSize: 12, color: 'var(--gl)', textAlign: 'right', marginTop: 4 }}>
+                Incassato: <span style={{ color: 'var(--green)', fontWeight: 600 }}>{toEurInput(collected)} EUR</span>
+                {' · '}Da incassare: <span style={{ color: residuo > 0 ? 'var(--amber)' : 'var(--green)', fontWeight: 600 }}>{toEurInput(residuo)} EUR</span>
+              </div>
+            )
+          })()}
+
+          <div className="form-group" style={{ marginTop: 12 }}>
+            <label className="form-label">Stato dell'operazione</label>
+            <div style={{ display: 'flex', gap: 8 }}>
+              {([['proposta_accettata', 'Proposta accettata (incassi in corso)'], ['incassato', 'Incassato (tutto pagato)']] as const).map(([k, l]) => (
+                <button key={k} type="button" onClick={() => setOutcome(k)}
+                  style={{ flex: 1, padding: '8px 10px', borderRadius: 8, fontSize: 12, cursor: 'pointer',
+                    border: `2px solid ${outcome === k ? 'var(--green)' : 'var(--bd)'}`,
+                    background: outcome === k ? 'rgba(29,143,95,0.15)' : 'transparent', color: 'var(--fg)' }}>
+                  {l}
+                </button>
+              ))}
+            </div>
+            <div style={{ fontSize: 11, color: 'var(--g)', marginTop: 6 }}>
+              Con "Proposta accettata" la ripartizione resta visibile e gli incassi di venditore e acquirente si registrano quando arrivano, anche in date diverse.
+            </div>
+          </div>
+
           <div className="form-actions">
             <button type="button" className="btn btn-secondary" onClick={onClose}>Annulla</button>
-            <button type="submit" className="btn btn-primary">Conferma chiusura</button>
+            <button type="submit" className="btn btn-primary">{outcome === 'incassato' ? 'Conferma chiusura' : 'Conferma proposta accettata'}</button>
           </div>
         </form>
       </div>

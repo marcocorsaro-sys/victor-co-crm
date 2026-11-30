@@ -364,10 +364,18 @@ export default function AdminOperations() {
                   </td>
                   <td style={{ fontFamily: "'Montserrat', sans-serif" }}>{formatEur(op.final_value || op.property_value || 0)}</td>
                   {(() => {
-                    if (op.status === 'incassato') {
+                    if ((op.status === 'incassato' || op.status === 'proposta_accettata') && op.gross_commission != null) {
+                      const hasSplit = op.commission_collected_seller != null || op.commission_collected_buyer != null
+                      const collected = hasSplit ? (op.commission_collected_seller || 0) + (op.commission_collected_buyer || 0) : (op.commission_collected || 0)
+                      const residuo = Math.max(op.gross_commission - collected, 0)
                       return (
                         <>
-                          <td style={{ fontFamily: "'Montserrat', sans-serif" }}>{op.gross_commission ? formatEur(op.gross_commission) : '—'}</td>
+                          <td style={{ fontFamily: "'Montserrat', sans-serif" }}>
+                            {formatEur(op.gross_commission)}
+                            <div style={{ fontSize: 10, color: residuo > 0 ? 'var(--amber)' : 'var(--green)' }}>
+                              inc. {formatEur(collected)}{residuo > 0 ? ` · da inc. ${formatEur(residuo)}` : ''}
+                            </div>
+                          </td>
                           <td style={{ fontFamily: "'Montserrat', sans-serif", color: 'var(--teal)' }}>{op.agent_commission ? formatEur(op.agent_commission) : '—'}</td>
                         </>
                       )

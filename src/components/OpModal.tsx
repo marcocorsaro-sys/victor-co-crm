@@ -51,6 +51,8 @@ export default function OpModal({ open, onClose, onSave, initial, agentId, agent
   const [errors, setErrors] = useState<Record<string, string>>({})
 
   const isCompleted = form.status === 'incassato'
+  // Proposta accettata: provvigioni maturate (ripartizione) e incassi parziali già visibili
+  const hasDeal = form.status === 'incassato' || form.status === 'proposta_accettata'
   const isEditing = !!initial
 
   // Un agente (non admin) che modifica un'operazione di cui è solo collaboratore
@@ -166,7 +168,7 @@ export default function OpModal({ open, onClose, onSave, initial, agentId, agent
     const errs: Record<string, string> = {}
     if (!form.property_name.trim()) errs.property_name = 'Campo obbligatorio'
     if (agents && !effectiveAgentId) errs.agent = 'Seleziona un agente'
-    if (isCompleted) {
+    if (hasDeal) {
       if (!form.sale_date) errs.sale_date = 'Campo obbligatorio'
       if (!form.final_value || parseEurInput(form.final_value) <= 0) errs.final_value = 'Campo obbligatorio'
     }
@@ -187,7 +189,7 @@ export default function OpModal({ open, onClose, onSave, initial, agentId, agent
     collaboratorCommPct: collabPct,
   }
 
-  const commResult = isCompleted && effectiveAgentProfile
+  const commResult = hasDeal && effectiveAgentProfile
     ? calculateCommissions(fv, cs, cb, form.origin, effectiveAgentProfile.comm_pct_agency, effectiveAgentProfile.comm_pct_agent, commOpts)
     : null
 
@@ -234,7 +236,7 @@ export default function OpModal({ open, onClose, onSave, initial, agentId, agent
       publish_to_website: form.publish_to_website,
     }
 
-    if (isCompleted) {
+    if (hasDeal) {
       data.sale_date = form.sale_date
       data.final_value = fv
       if (commResult) {
@@ -262,17 +264,20 @@ export default function OpModal({ open, onClose, onSave, initial, agentId, agent
       data.collection_date_buyer = null
       data.commission_collected = null
       data.collection_date = null
-      data.commission_collected_seller = null
-      data.commission_collected_buyer = null
-      data.collection_date_seller = null
-      data.collection_date_buyer = null
     }
 
     onSave(data)
   }
 
   const set = (key: string, val: string) => {
-    setForm(prev => ({ ...prev, [key]: val }))
+    setForm(prev => {
+      const next = { ...prev, [key]: val }
+      if (key === 'status' && (val === 'proposta_accettata' || val === 'incassato')) {
+        if (!next.final_value && next.property_value) next.final_value = next.property_value
+        if (!next.sale_date) next.sale_date = new Date().toISOString().slice(0, 10)
+      }
+      return next
+    })
     if (errors[key]) setErrors(prev => ({ ...prev, [key]: '' }))
   }
 
@@ -444,7 +449,7 @@ export default function OpModal({ open, onClose, onSave, initial, agentId, agent
           )}
 
           {/* ─── Probabilità vendita (solo pipeline) ─── */}
-          {!isCompleted && (
+          {!hasDeal && (
             <div className="form-group">
               <label className="form-label">Probabilità di vendita</label>
               <div style={{ display: 'flex', gap: 8 }}>
@@ -633,15 +638,15 @@ export default function OpModal({ open, onClose, onSave, initial, agentId, agent
           )}
 
           {/* ─── Dati chiusura ─── */}
-          {isCompleted && (
+          {hasDeal && (
             <>
               <div style={sectionStyle}>
-                {sectionLabel('Dati Chiusura')}
+                {sectionLabel(isCompleted ? 'Dati Chiusura' : 'Proposta accettata: ripartizione maturata')}
               </div>
 
               <div className="form-row">
                 <div className="form-group">
-                  <label className="form-label">Data chiusura *</label>
+                  <label className="form-label">{isCompleted ? 'Data chiusura *' : 'Data proposta accettata *'}</label>
                   <input
                     className={`form-input ${errors.sale_date ? 'error' : ''}`}
                     type="date"
@@ -651,7 +656,7 @@ export default function OpModal({ open, onClose, onSave, initial, agentId, agent
                   {errors.sale_date && <div className="form-error">{errors.sale_date}</div>}
                 </div>
                 <div className="form-group">
-                  <label className="form-label">Valore finale (EUR) *</label>
+                  <label className="form-label">{isCompleted ? 'Valore finale (EUR) *' : 'Valore accettato (EUR) *'}</label>
                   <input
                     className={`form-input ${errors.final_value ? 'error' : ''}`}
                     type="text"
@@ -721,32 +726,28 @@ export default function OpModal({ open, onClose, onSave, initial, agentId, agent
                 </div>
               </div>
 
-              {/* Acquirente */}
-              <div className="form-row">
-                <div className="form-group">
-                  <label className="form-label">Incasso da acquirente (EUR)</label>
-                  <input className="form-input" type="text" inputMode="decimal"
-                    value={form.commission_collected_buyer}
-                    onChange={e => set('commission_collected_buyer', e.target.value)}
-                    onFocus={e => { const n = parseEurInput(e.target.value); if (n) e.target.value = String(n) }}
-                    onBlur={e => { const n = parseEurInput(e.target.value); set('commission_collected_buyer', n ? toEurInput(n) : '') }}
-                    placeholder="0,00" />
-                </div>
-                <div className="form-group">
-                  <label className="form-label">Data incasso acquirente</label>
-                  <input className="form-input" type="date" value={form.collection_date_buyer}
-                    onChange={e => set('collection_date_buyer', e.target.value)} />
-                </div>
-              </div>
-
-              {/* Totale calcolato */}
-              {(form.commission_collected_seller || form.commission_collected_buyer) && (
-                <div style={{ fontFamily: "'Montserrat', sans-serif", fontSize: 12, color: 'var(--gl)', textAlign: 'right', marginTop: 4 }}>
-                  Totale incassato: <span style={{ color: 'var(--green)', fontWeight: 600 }}>
-                    {toEurInput((parseEurInput(form.commission_collected_seller) || 0) + (parseEurInput(form.commission_collected_buyer) || 0))} EUR
-                  </span>
-                </div>
-              )}
+              {/* Totale incassato, residuo da incassare, passaggio a Incassato */}
+              {(() => {
+                const collected = (parseEurInput(form.commission_collected_seller) || 0) + (parseEurInput(form.commission_collected_buyer) || 0)
+                const gross = commResult?.grossCommission || 0
+                const residuo = Math.max(gross - collected, 0)
+                const bothPaid = !!form.commission_collected_seller && !!form.commission_collected_buyer && !!form.collection_date_seller && !!form.collection_date_buyer
+                return (
+                  <div style={{ fontFamily: "'Montserrat', sans-serif", fontSize: 12, color: 'var(--gl)', textAlign: 'right', marginTop: 4, display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-end' }}>
+                    {collected > 0 && (
+                      <div>Totale incassato: <span style={{ color: 'var(--green)', fontWeight: 600 }}>{toEurInput(collected)} EUR</span></div>
+                    )}
+                    {gross > 0 && (
+                      <div>Da incassare: <span style={{ color: residuo > 0 ? 'var(--amber)' : 'var(--green)', fontWeight: 600 }}>{toEurInput(residuo)} EUR</span> <span style={{ color: 'var(--g)' }}>su {toEurInput(gross)} EUR maturati</span></div>
+                    )}
+                    {!isCompleted && bothPaid && (
+                      <button type="button" className="btn btn-success btn-sm" onClick={() => set('status', 'incassato')}>
+                        Entrambe le parti hanno pagato: segna come Incassato
+                      </button>
+                    )}
+                  </div>
+                )
+              })()}
             </>
           )}
 

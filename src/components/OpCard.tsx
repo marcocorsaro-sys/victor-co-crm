@@ -11,6 +11,9 @@ type Props = {
 
 export default function OpCard({ op, expectedCommission, onClose, onEdit, onDelete }: Props) {
   const isPipeline = op.status === 'pipeline'
+  const isAccepted = op.status === 'proposta_accettata'
+  const collected = (op.commission_collected_seller || 0) + (op.commission_collected_buyer || 0) || (op.commission_collected || 0)
+  const residuo = op.gross_commission != null ? Math.max(op.gross_commission - collected, 0) : null
 
   return (
     <div className="op-card">
@@ -43,13 +46,26 @@ export default function OpCard({ op, expectedCommission, onClose, onEdit, onDele
       <div className="op-card-value">
         {isPipeline
           ? op.property_value != null ? formatEur(op.property_value) : '—'
-          : op.final_value != null ? formatEur(op.final_value) : '—'
+          : (op.final_value ?? op.property_value) != null ? formatEur((op.final_value ?? op.property_value) as number) : '—'
         }
       </div>
 
       {!isPipeline && op.agent_commission != null && (
         <div className="op-card-commission">
-          Provvigione: {formatEur(op.agent_commission)}
+          {isAccepted ? 'Quota agente maturata' : 'Provvigione'}: {formatEur(op.agent_commission)}
+        </div>
+      )}
+      {!isPipeline && op.agent_commission == null && isAccepted && expectedCommission != null && expectedCommission > 0 && (
+        <div className="op-card-commission" style={{ color: 'var(--amber)' }}>
+          Quota agente stimata: {formatEur(expectedCommission)}
+        </div>
+      )}
+      {(isAccepted || op.status === 'incassato') && residuo != null && (
+        <div className="op-card-date" style={{ color: residuo > 0 ? 'var(--amber)' : 'var(--green)' }}>
+          Incassato {formatEur(collected)} · da incassare {formatEur(residuo)}
+          {op.commission_collected_seller != null || op.commission_collected_buyer != null ? (
+            <span style={{ color: 'var(--g)' }}> (vend. {formatEur(op.commission_collected_seller || 0)}, acq. {formatEur(op.commission_collected_buyer || 0)})</span>
+          ) : null}
         </div>
       )}
 
@@ -65,7 +81,7 @@ export default function OpCard({ op, expectedCommission, onClose, onEdit, onDele
 
       {!isPipeline && op.sale_date && (
         <div className="op-card-date">
-          Chiusa il {new Date(op.sale_date).toLocaleDateString('it-IT')}
+          {isAccepted ? 'Proposta accettata il' : 'Chiusa il'} {new Date(op.sale_date).toLocaleDateString('it-IT')}
         </div>
       )}
 

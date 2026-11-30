@@ -202,6 +202,7 @@ export default function OperationDetailModal({ open, operation, onClose, onEdit,
                     </>
                   )}
                   {totale != null && totale > 0 && infoRow('Totale incassato', formatEur(totale))}
+                  {operation.gross_commission != null && infoRow('Da incassare', formatEur(Math.max(operation.gross_commission - (totale || 0), 0)))}
                 </>
               ) : (
                 <>

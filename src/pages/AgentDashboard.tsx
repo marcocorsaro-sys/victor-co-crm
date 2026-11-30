@@ -46,6 +46,8 @@ export default function AgentDashboard({ profile }: Props) {
   const [dateTo, setDateTo] = useState('')
   const [dateField, setDateField] = useState<'sale' | 'mandate' | 'added'>('sale')
   const [showAdvanced, setShowAdvanced] = useState(false)
+  const [view, setView] = useState<'immobili' | 'collaborazioni'>('immobili')
+  const [collabSearch, setCollabSearch] = useState('')
 
   const pipeline = operations.filter(o => o.status === 'pipeline')
   const completed = operations.filter(o => o.status === 'incassato')
@@ -123,6 +125,34 @@ export default function AgentDashboard({ profile }: Props) {
     })
   }, [operations, search, fStatus, fType, fOrigin, fProbability, fHasCollaborator, fPublishedSite, dateFrom, dateTo, dateField])
 
+  // ── Collaborazioni: vista unica (titolare con collaboratore + collaboratore su operazioni altrui) ──
+  type CollabRow = { op: Operation; role: 'titolare' | 'collaboratore'; with: string; withProfile?: Profile; myQuota: number | null; estimated: boolean }
+  const collabRows = useMemo<CollabRow[]>(() => {
+    const rows: CollabRow[] = []
+    operations.forEach(o => {
+      const hasCollab = !!(o.collaborator_id || o.collaborator_name || o.collaborator_first_name || o.collaborator_last_name)
+      if (!hasCollab) return
+      const withP = o.collaborator_id ? agents.find(a => a.id === o.collaborator_id) : undefined
+      const withName = withP?.full_name || [o.collaborator_first_name, o.collaborator_last_name].filter(Boolean).join(' ') || o.collaborator_name || '—'
+      if (o.agent_commission != null) rows.push({ op: o, role: 'titolare', with: withName, withProfile: withP, myQuota: o.agent_commission, estimated: false })
+      else { const r = getEstimated(o); rows.push({ op: o, role: 'titolare', with: withName, withProfile: withP, myQuota: r ? r.agentCommission : null, estimated: true }) }
+    })
+    collaboratedOps.forEach(op => {
+      const principal = (op.profiles as Profile | undefined) || agents.find(a => a.id === op.agent_id)
+      let q: number | null = null; let est = true
+      if (op.collaborator_commission != null) { q = op.collaborator_commission; est = false }
+      else if (principal) {
+        const r = estimatePipelineCommission(op, principal)
+        q = r && op.collaborator_comm_pct ? (r.grossCommission * ((principal.comm_pct_agent || 50) / 100)) * (op.collaborator_comm_pct / 100) : null
+      }
+      rows.push({ op, role: 'collaboratore', with: principal?.full_name || '—', withProfile: principal, myQuota: q, estimated: est })
+    })
+    const q = collabSearch.toLowerCase()
+    return rows
+      .filter(r => !q || [r.op.property_name, r.op.address, r.with, r.op.notes].filter(Boolean).join(' ').toLowerCase().includes(q))
+      .sort((a, b) => (b.op.updated_at || b.op.date_added).localeCompare(a.op.updated_at || a.op.date_added))
+  }, [operations, collaboratedOps, agents, collabSearch])
+
   // Totals on filtered
   const filteredTotals = useMemo(() => {
     let value = 0, gross = 0, agentComm = 0, collected = 0, collaboratorComm = 0
@@ -148,10 +178,15 @@ export default function AgentDashboard({ profile }: Props) {
         }
       } else if (o.status === 'proposta_accettata') {
         propostaCount++
-        const est = getEstimated(o)
-        if (est) {
-          propostaGross += est.grossCommission
-          propostaAgent += est.agentCommission
+        if (o.gross_commission != null) {
+          propostaGross += o.gross_commission
+          propostaAgent += o.agent_commission || 0
+        } else {
+          const est = getEstimated(o)
+          if (est) {
+            propostaGross += est.grossCommission
+            propostaAgent += est.agentCommission
+          }
         }
       }
       // 'terminato' escluso dai totali
@@ -283,77 +318,92 @@ export default function AgentDashboard({ profile }: Props) {
             note="Scenario realistico ponderato per probabilità di vendita." />} />
       </div>
 
-      {/* ── Le mie collaborazioni ── */}
-      {!collabLoading && collaboratedOps.length > 0 && (
-        <div style={{ marginTop: 20, marginBottom: 20, padding: 16, background: 'var(--s1)', borderRadius: 12, border: '1px solid var(--bd)' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+      {/* ── Selettore vista: Immobili / Collaborazioni ── */}
+      <div style={{ display: 'flex', gap: 6, marginTop: 20 }}>
+        {([['immobili', `Immobili (${operations.length})`], ['collaborazioni', `Collaborazioni (${collabRows.length})`]] as const).map(([k, l]) => (
+          <button key={k} type="button" onClick={() => setView(k)}
+            style={{ padding: '8px 14px', borderRadius: 8, fontSize: 12, fontWeight: 600, cursor: 'pointer',
+              border: `1px solid ${view === k ? 'var(--teal)' : 'var(--bd)'}`,
+              background: view === k ? 'rgba(45,212,191,0.12)' : 'var(--s1)', color: view === k ? 'var(--teal)' : 'var(--gl)' }}>
+            {l}
+          </button>
+        ))}
+      </div>
+
+      {view === 'collaborazioni' && (
+        <div style={{ marginTop: 12, marginBottom: 20, padding: 16, background: 'var(--s1)', borderRadius: 12, border: '1px solid var(--bd)' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 12 }}>
             <div style={{ ...mono, fontSize: 11, color: 'var(--ld)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-              📎 Le mie collaborazioni ({collaboratedOps.length})
+              Tutte le collaborazioni, in un unico elenco
             </div>
-            <FormulaTip title="Le mie collaborazioni"
-              formula="Operazioni in cui sei collaboratore interno (non principale). La tua quota viene scalata dalla quota dell'agente principale."
-              note="Visibili in lettura grazie alla policy 'agent_collaborator_read'." />
+            <input className="form-input" style={{ maxWidth: 260 }} placeholder="Cerca immobile, indirizzo, collega…"
+              value={collabSearch} onChange={e => setCollabSearch(e.target.value)} />
+          </div>
+          <div style={{ fontSize: 11, color: 'var(--g)', marginBottom: 10 }}>
+            Titolare = operazione tua con un collaboratore. Collaboratore = operazione di un collega in cui partecipi. La quota è quella maturata; in corsivo con ~ è stimata.
           </div>
           <div className="table-wrap">
-            <table style={{ minWidth: 800 }}>
+            <table style={{ minWidth: 900 }}>
               <thead>
                 <tr>
                   <th>Immobile</th>
-                  <th>Agente principale</th>
+                  <th>Ruolo</th>
+                  <th>Con</th>
                   <th>Stato</th>
                   <th>Valore</th>
                   <th>% Coll.</th>
-                  <th>Quota Coll. (stim.)</th>
+                  <th>La mia quota</th>
+                  <th>Incassato</th>
+                  <th>Aggiornata</th>
                 </tr>
               </thead>
               <tbody>
-                {collaboratedOps.map(op => {
-                  const principalAgent = (op.profiles as Profile | undefined) || agents.find(a => a.id === op.agent_id)
-                  // Stima quota collaboratore: usa profilo agente principale per calcolare comm. lorda + scalare
-                  const r = principalAgent ? estimatePipelineCommission(op, principalAgent) : null
-                  // Quota collaboratore = quota agente principale (lorda) × pct collaborator
-                  const quotaCollab = r && op.collaborator_comm_pct
-                    ? (r.grossCommission * ((principalAgent!.comm_pct_agent || 50) / 100)) * (op.collaborator_comm_pct / 100)
-                    : op.collaborator_commission || 0
+                {collabLoading ? (
+                  <tr><td colSpan={9}><div className="skeleton skeleton-row" /></td></tr>
+                ) : collabRows.length === 0 ? (
+                  <tr><td colSpan={9} style={{ textAlign: 'center', color: 'var(--g)', padding: 24 }}>Nessuna collaborazione</td></tr>
+                ) : collabRows.map(r => {
+                  const op = r.op
+                  const collected = (op.commission_collected_seller || 0) + (op.commission_collected_buyer || 0) || (op.commission_collected || 0)
                   return (
-                    <tr key={op.id}>
+                    <tr key={`${r.role}-${op.id}`}>
                       <td>
-                        <div className="clickable-cell" style={{ fontWeight: 600 }} onClick={() => setDetailOp(op)}>
-                          {op.property_name}
-                        </div>
+                        <div className="clickable-cell" style={{ fontWeight: 600 }} onClick={() => setDetailOp(op)}>{op.property_name}</div>
                         {op.address && <div style={{ fontSize: 11, color: 'var(--g)' }}>{op.address}</div>}
                       </td>
                       <td>
-                        {principalAgent && (
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                            <div className="avatar" style={{ backgroundColor: principalAgent.color, width: 22, height: 22, fontSize: 9 }}>
-                              {principalAgent.initials}
-                            </div>
-                            <span>{principalAgent.full_name}</span>
-                          </div>
-                        )}
+                        <span style={{ fontSize: 10, fontWeight: 700, padding: '2px 8px', borderRadius: 6, textTransform: 'uppercase',
+                          color: r.role === 'titolare' ? 'var(--green)' : 'var(--amber)',
+                          background: r.role === 'titolare' ? 'rgba(29,143,95,0.15)' : 'rgba(183,121,31,0.15)' }}>
+                          {r.role}
+                        </span>
+                      </td>
+                      <td>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                          {r.withProfile && (
+                            <div className="avatar" style={{ backgroundColor: r.withProfile.color, width: 22, height: 22, fontSize: 9 }}>{r.withProfile.initials}</div>
+                          )}
+                          <span>{r.with}</span>
+                        </div>
                       </td>
                       <td><span className={`badge badge-${op.status}`}>{op.status.replace('_', ' ')}</span></td>
                       <td style={mono}>{formatEur(op.final_value || op.property_value || 0)}</td>
                       <td style={mono}>{op.collaborator_comm_pct ? `${op.collaborator_comm_pct}%` : '—'}</td>
-                      <td style={{ ...mono, color: 'var(--teal)', fontWeight: 600 }}>
-                        {op.status === 'incassato' && op.collaborator_commission
-                          ? formatEur(op.collaborator_commission)
-                          : quotaCollab > 0 ? `~${formatEur(quotaCollab)}` : '—'}
+                      <td style={{ ...mono, color: 'var(--teal)', fontWeight: 600, fontStyle: r.estimated ? 'italic' : undefined }}>
+                        {r.myQuota != null && r.myQuota > 0 ? `${r.estimated ? '~' : ''}${formatEur(r.myQuota)}` : '—'}
                       </td>
+                      <td style={{ ...mono, color: collected ? 'var(--green)' : undefined }}>{collected ? formatEur(collected) : '—'}</td>
+                      <td style={{ fontSize: 11, color: 'var(--g)' }}>{formatDate((op.updated_at || op.date_added).split('T')[0])}</td>
                     </tr>
                   )
                 })}
               </tbody>
             </table>
           </div>
-          <p style={{ fontSize: 10, color: 'var(--g)', marginTop: 8, marginBottom: 0 }}>
-            * Le quote stimate (in <i>corsivo con ~</i>) si basano sui valori e probabilità dell'operazione.
-            La quota effettiva sarà disponibile alla chiusura.
-          </p>
         </div>
       )}
 
+      {view === 'immobili' && (<>
       {/* Filtri */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 20, marginBottom: 8 }}>
         <div className="section-heading" style={{ margin: 0 }}>
@@ -518,7 +568,7 @@ export default function AgentDashboard({ profile }: Props) {
               </td></tr>
             ) : (
               displayOps.map(op => {
-                const est = op.status === 'pipeline' ? getEstimated(op) : null
+                const est = op.status === 'pipeline' || (op.status === 'proposta_accettata' && op.gross_commission == null) ? getEstimated(op) : null
                 const buyerN = [op.buyer_first_name, op.buyer_last_name].filter(Boolean).join(' ') || op.buyer_name || ''
                 const collabN = [op.collaborator_first_name, op.collaborator_last_name].filter(Boolean).join(' ') || op.collaborator_name || ''
                 const sellerCell = op.comm_mode_seller === 'fixed'
@@ -582,10 +632,28 @@ export default function AgentDashboard({ profile }: Props) {
                       {margin != null ? formatEur(margin) : '—'}
                     </td>
                     <td style={{ ...mono, color: op.commission_collected ? 'var(--green)' : undefined }}>
-                      {op.commission_collected ? formatEur(op.commission_collected) : '—'}
-                      {op.collection_date && (
-                        <div style={{ fontSize: 10, color: 'var(--g)' }}>{formatDate(op.collection_date)}</div>
-                      )}
+                      {(() => {
+                        const hasSplit = op.commission_collected_seller != null || op.commission_collected_buyer != null
+                        const collected = hasSplit ? (op.commission_collected_seller || 0) + (op.commission_collected_buyer || 0) : (op.commission_collected || 0)
+                        const residuo = (op.status === 'proposta_accettata' || op.status === 'incassato') && op.gross_commission != null ? Math.max(op.gross_commission - collected, 0) : null
+                        return (
+                          <>
+                            {collected ? formatEur(collected) : '—'}
+                            {hasSplit && (
+                              <div style={{ fontSize: 10, color: 'var(--g)' }}>
+                                vend. {op.commission_collected_seller != null ? formatEur(op.commission_collected_seller) : '—'}{op.collection_date_seller ? ` ${formatDate(op.collection_date_seller)}` : ''}<br />
+                                acq. {op.commission_collected_buyer != null ? formatEur(op.commission_collected_buyer) : '—'}{op.collection_date_buyer ? ` ${formatDate(op.collection_date_buyer)}` : ''}
+                              </div>
+                            )}
+                            {!hasSplit && op.collection_date && (
+                              <div style={{ fontSize: 10, color: 'var(--g)' }}>{formatDate(op.collection_date)}</div>
+                            )}
+                            {residuo != null && residuo > 0 && (
+                              <div style={{ fontSize: 10, color: 'var(--amber)' }}>da incassare {formatEur(residuo)}</div>
+                            )}
+                          </>
+                        )
+                      })()}
                     </td>
                     <td style={{ fontSize: 12, color: 'var(--gl)' }}>{op.mandate_start_date ? formatDate(op.mandate_start_date) : '—'}</td>
                     <td style={{ fontSize: 12, color: 'var(--gl)' }}>{op.mandate_end_date ? formatDate(op.mandate_end_date) : '—'}</td>
@@ -627,6 +695,7 @@ export default function AgentDashboard({ profile }: Props) {
           completedYearFilter={selectedYear}
         />
       )}
+      </>)}
 
       <OpModal
         open={showOpModal}
