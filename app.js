@@ -9,6 +9,7 @@ var ST={da_contattare:'Da contattare',contattato:'Contattato',promemoria:'Promem
 var MS={da_scrivere:'Da scrivere',bozza:'Bozza',pronto:'Pronto per l\'agente',inviato:'Inviato'};
 var ROLE_L={admin:'Amministratore',editor:'Redazione (Valentina)',agent:'Agente'};
 var PED_ST={idea:'Idea',in_lavorazione:'In lavorazione',pronto:'Pronto',pubblicato:'Pubblicato'};
+var PED_STG={da_girare:'Da girare',girato:'Girato, da montare',da_montare:'Da montare',pronto:'Montato'};
 var FORMATS={tour:'Tour immobile',venduta:'Venduta',persona:'Persona / rubrica',semplice:'Linguaggio semplice',territorio:'Territorio',istituzionale:'Istituzionale',recensioni:'Recensioni',altro:'Altro'};
 var MIX=[['tour',5],['venduta',2],['persona',2],['semplice',1],['territorio',1],['istituzionale',1]];
 
@@ -270,6 +271,13 @@ function pillarName(p){var x=pillarOf(p);return x?x.name.split(' ')[0]:(p.agent_
 function chanTag(p){return p.channel==='reel'?'<span class="tag r">Reel IG+TT</span>':p.channel==='articolo'?'<span class="tag a">Articolo</span>':'<span class="tag">'+esc(FORMATS[p.format]||p.format||'')+'</span>'}
 function scriptHtml(p){
   var s=p.script;if(!s)return '<p class="muted">Nessuno script per questo contenuto.</p>';
+  if(s.davide){
+    var dv=s.davide;
+    return '<div class="sp">'+(dv.script?'<h5>Script (Davide)</h5><p style="white-space:pre-line">'+esc(dv.script)+'</p>':'<p class="muted">Script non ancora scritto.</p>')
+    +(p.brief?'<h5>Indicazioni di ripresa</h5><p style="white-space:pre-line">'+esc(p.brief)+'</p>':'')
+    +(dv.fonti?'<h5>Fonti</h5><p style="white-space:pre-line;font-size:12.5px">'+esc(dv.fonti)+'</p>':'')
+    +'<button class="btn sm" style="margin-top:8px" data-act="pcopy" data-id="'+p.id+'">Copia script</button></div>';
+  }
   var pl=pillarOf(p);
   var h='<div class="sp">';
   if(p.channel==='articolo'){
@@ -282,6 +290,7 @@ function scriptHtml(p){
 }
 function scriptText(p){
   var s=p.script;if(!s)return p.title||'';
+  if(s.davide)return [p.title,s.davide.script||'',p.brief?'RIPRESA:\n'+p.brief:'',s.davide.fonti?'FONTI:\n'+s.davide.fonti:''].filter(Boolean).join('\n\n');
   var pl=pillarOf(p);
   if(p.channel==='articolo')return [p.title,'TAGLIO: '+(s.l||''),'STRUTTURA:'].concat((s.h||[]).map(function(x,n){return (n+1)+'. '+x})).concat(['CTA: '+(s.cta||(pl&&pl.cta)||'')]).join('\n');
   return [p.title,'APERTURA: '+(s.o||''),'PUNTI:'].concat((s.p||[]).map(function(x,n){return (n+1)+'. '+x})).concat(['CHIUSURA: '+(s.c||''),'CAPTION: '+(s.cap||''),'CTA: '+(s.cta||(pl&&pl.cta)||'')]).join('\n');
@@ -316,8 +325,8 @@ function pedRow(p,ro){
   var st=ro?'<span class="pill ms-'+(p.status==='pubblicato'?'inviato':p.status==='pronto'?'pronto':p.status==='in_lavorazione'?'bozza':'da_scrivere')+'">'+esc(PED_ST[p.status]||p.status)+'</span>':'<select data-pstatus="'+p.id+'" style="min-width:130px">'+Object.keys(PED_ST).map(function(k){return '<option value="'+k+'"'+(k===p.status?' selected':'')+'>'+PED_ST[k]+'</option>'}).join('')+'</select>';
   var r='<tr><td class="d">'+esc(fday(p.publish_date))+(late?'<small style="color:var(--red);font-weight:600">in ritardo</small>':'')+'</td><td>'+chanTag(p)+'</td>'
   +'<td><b>'+esc(p.title)+'</b>'+(p.hook?'<small>Aggancio: '+esc(p.hook)+'</small>':(p.brief?'<small>'+esc(cut(p.brief,140))+'</small>':''))+reviewNoteHtml(p)
-  +'<div class="row" style="gap:6px;margin-top:6px">'+(p.script?'<button class="sbtn" data-act="pscript" data-id="'+p.id+'">'+(S.open[p.id]?'Chiudi':(p.channel==='articolo'?'Traccia':'Script'))+'</button>':'')+(p.link?'<a class="sbtn" target="_blank" rel="noopener" href="'+esc(p.link)+'">Apri link</a>':'')+(ro?'':'<button class="sbtn" data-act="editped" data-id="'+p.id+'">Modifica</button>')+'</div></td>'
-  +'<td>'+st+'</td></tr>';
+  +'<div class="row" style="gap:6px;margin-top:6px">'+(p.script&&!(p.script.davide&&!p.script.davide.script)?'<button class="sbtn" data-act="pscript" data-id="'+p.id+'">'+(S.open[p.id]?'Chiudi':(p.channel==='articolo'?'Traccia':'Script'))+'</button>':'')+(p.link?'<a class="sbtn" target="_blank" rel="noopener" href="'+esc(p.link)+'">'+(p.girato_url?'Apri girato':'Apri link')+'</a>':'')+(ro?'':'<button class="sbtn" data-act="editped" data-id="'+p.id+'">Modifica</button>')+'</div></td>'
+  +'<td>'+st+(p.stage&&p.status!=='pubblicato'?'<small style="display:block;margin-top:4px">'+esc(PED_STG[p.stage]||p.stage)+'</small>':'')+'</td></tr>';
   if(S.open[p.id])r+='<tr class="spanel"><td colspan="4">'+scriptHtml(p)+'</td></tr>';
   return r;
 }
@@ -335,6 +344,18 @@ function pedHome(items,pls,mine){
 function pedCal(ro){
   return '<h2 class="lbl">Calendario di Novara incrociato con il PED</h2><p class="lead">Verde = data certa. Arancio = da verificare prima di pubblicare.</p><div class="scroll"><table><tr><th>Data</th><th>Appuntamento</th><th>Tipo</th><th>Stato</th>'+(ro?'':'<th></th>')+'</tr>'
   +S.events.slice().sort(function(a,b){return a.event_date.localeCompare(b.event_date)}).map(function(e){return '<tr><td class="d">'+esc(fday(e.event_date))+'</td><td>'+esc(e.title)+'</td><td>'+esc(e.kind||'')+'</td><td><span class="tag '+(e.certain?'ok':'vf')+'">'+(e.certain?'certo':'da verificare')+'</span></td>'+(ro?'':'<td><button class="sbtn" data-act="editevent" data-id="'+e.id+'">Modifica</button></td>')+'</tr>'}).join('')+'</table></div>'+(ro?'':'<p style="margin-top:12px"><button class="btn" data-act="addevent">+ Appuntamento</button></p>');
+}
+function pedProd(items,ro){
+  var src=items.filter(function(p){return p.source==='ped-davide'});
+  var cols=[['da_girare','Da girare'],['girato','Girato, da montare'],['da_montare','Da montare'],['pubblicato','Pubblicati']];
+  function g(k){return src.filter(function(p){return k==='pubblicato'?p.status==='pubblicato':p.stage===k})}
+  var h='<h2 class="lbl">Produzione video</h2><p class="lead">Il piano di Davide e il piano editoriale in un unico posto: cosa va girato, cosa è girato e attende il montaggio, cosa è già uscito. Il girato è nelle cartelle Drive collegate. Aggiornato ogni mattina dal piano di Davide.</p>'
+  +'<div class="grid g4">'+cols.map(function(c){return kpi(c[1],g(c[0]).length,'')}).join('')+'</div>';
+  cols.forEach(function(c){
+    var arr=g(c[0]).sort(byDate);if(c[0]==='pubblicato')arr=arr.reverse().slice(0,12);
+    h+='<h2 class="lbl">'+esc(c[1])+(c[0]==='pubblicato'?' · ultimi 12':'')+'</h2>'+(arr.length?pedTable(arr,ro):'<p class="muted">Nessun contenuto.</p>');
+  });
+  return h;
 }
 function pedWeeks(items){
   var m={};items.forEach(function(p){var w=p.publish_date?weekStart(p.publish_date):'';(m[w]=m[w]||[]).push(p)});
@@ -362,14 +383,15 @@ function pedAgent(key,items,ro){
 function viewPed(){
   var ro=!isStaff(),pls=pillarsSorted();
   var mine=ro&&S.me.agent_id?pls.filter(function(x){return x.agent_id===S.me.agent_id}):pls;
-  var tabs=[['home','Panoramica'],['cal','Calendario Novara']].concat(mine.map(function(x){return [x.key,plShort(x)]})).concat([['wk','Settimane']]);
+  var tabs=[['home','Panoramica'],['prod','Produzione'],['cal','Calendario Novara']].concat(mine.map(function(x){return [x.key,plShort(x)]})).concat([['wk','Settimane']]);
   if(!ro)tabs.push(['note','Note per Valentina']);
   if(!tabs.some(function(t){return t[0]===S.pv}))S.pv='home';
   var items=pedList();
-  var head='<div class="row between"><div><h2>Piano editoriale</h2><p class="sub">12 ott 2026 – 29 gen 2027 · un pilastro per agente, un aggancio di Novara per ogni contenuto.</p></div>'+(ro?'':'<button class="btn p" data-act="addped">+ Contenuto</button>')+'</div>'
+  var head='<div class="row between"><div><h2>Piano editoriale</h2><p class="sub">dal 12 ott 2026 · un pilastro per agente, un aggancio di Novara per ogni contenuto.</p></div>'+(ro?'':'<button class="btn p" data-act="addped">+ Contenuto</button>')+'</div>'
   +'<nav class="subtabs">'+tabs.map(function(t){return '<button data-act="pview" data-v="'+esc(t[0])+'" class="'+(S.pv===t[0]?'on':'')+'">'+esc(t[1])+'</button>'}).join('')+'</nav>';
   var v=S.pv,body='';
   if(v==='home')body=pedHome(items,pls,mine);
+  else if(v==='prod')body=pedProd(items,ro);
   else if(v==='cal')body=pedCal(ro);
   else if(v==='wk')body=pedWeeks(items);
   else if(v==='note')body=pedNotes();
